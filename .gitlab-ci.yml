@@ -1,0 +1,63 @@
+stages: [lint, test, publish, deploy, notify]
+variables:
+  IMAGE_TAG: "$CI_COMMIT_SHA"
+lint:
+  stage: lint
+  image: python:3.11-slim
+  script:
+    - pip install -r app/requirements.txt
+    - ruff check app tests
+test:
+  stage: test
+  image: python:3.11-slim
+  script:
+    - pip install -r app/requirements.txt
+    - python -m pytest -q
+publish:
+  stage: publish
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: '1'
+    DOCKER_CERT_PATH: /certs/client
+  script:
+    - echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+    - docker build -t "$DOCKERHUB_USERNAME/devops-smart-home:$IMAGE_TAG" ./app
+    - docker push "$DOCKERHUB_USERNAME/devops-smart-home:$IMAGE_TAG"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+deploy:
+  stage: deploy
+  image: python:3.11-slim
+  resource_group: production
+  before_script:
+    - apt-get update && apt-get install -y openssh-client ansible
+    - install -d -m 700 ~/.ssh
+    - install -m 600 "$SSH_PRIVATE_KEY" ~/.ssh/id_rsa
+    - install -m 600 "$SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+  script:
+    - export APP_IMAGE="$DOCKERHUB_USERNAME/devops-smart-home:$IMAGE_TAG"
+    - printf '[vps]\n%s ansible_user=%s\n' "$VPS_HOST" "$VPS_USER" > /tmp/inventory.ini
+    - ansible-playbook -i /tmp/inventory.ini ansible/playbook.yml
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: manual
+notify_success:
+  stage: notify
+  image: curlimages/curl:8.10.1
+  script:
+    - sh scripts/test-telegram.sh "Pipeline succeeded: $CI_PROJECT_NAME $CI_COMMIT_SHORT_SHA"
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $TELEGRAM_BOT_TOKEN && $TELEGRAM_CHAT_ID'
+      when: on_success
+notify_failure:
+  stage: notify
+  image: curlimages/curl:8.10.1
+  script:
+    - sh scripts/test-telegram.sh "Pipeline failed: $CI_PROJECT_NAME $CI_COMMIT_SHORT_SHA"
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $TELEGRAM_BOT_TOKEN && $TELEGRAM_CHAT_ID'
+      when: on_failure

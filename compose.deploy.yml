@@ -1,0 +1,6 @@
+services:
+  smart-home-api:
+    build: !reset null
+  grafana:
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set a strong deployment password}

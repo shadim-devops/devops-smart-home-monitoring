@@ -1,0 +1,73 @@
+- name: Deploy Smart Home Monitoring Platform
+  hosts: vps
+  become: true
+  vars:
+    project_dir: /opt/devops-smart-home
+    app_image: "{{ lookup('env', 'APP_IMAGE') }}"
+    grafana_password: "{{ lookup('env', 'GRAFANA_ADMIN_PASSWORD') }}"
+  tasks:
+    - name: Validate deployment settings
+      ansible.builtin.assert:
+        that:
+          - app_image | length > 0
+          - grafana_password | length >= 12
+          - grafana_password is match('^[A-Za-z0-9_-]+$')
+      no_log: true
+    - name: Install host packages
+      ansible.builtin.apt:
+        name: [nginx, rclone, ca-certificates]
+        state: present
+        update_cache: true
+    - name: Verify Docker Compose is installed
+      ansible.builtin.command: docker compose version
+      changed_when: false
+    - name: Create project directory
+      ansible.builtin.file:
+        path: "{{ project_dir }}"
+        state: directory
+        mode: '0755'
+    - name: Copy deployment configuration
+      ansible.builtin.copy:
+        src: "../{{ item }}"
+        dest: "{{ project_dir }}/{{ item }}"
+        mode: preserve
+      loop: [docker-compose.yml, compose.deploy.yml, monitoring, backup]
+    - name: Configure deployment environment
+      ansible.builtin.copy:
+        dest: "{{ project_dir }}/.env"
+        content: |
+          APP_IMAGE={{ app_image }}
+          GRAFANA_ADMIN_PASSWORD={{ grafana_password }}
+        mode: '0600'
+      no_log: true
+    - name: Pull published images
+      ansible.builtin.command: docker compose -f docker-compose.yml -f compose.deploy.yml pull
+      args:
+        chdir: "{{ project_dir }}"
+    - name: Start published images without rebuilding
+      ansible.builtin.command: docker compose -f docker-compose.yml -f compose.deploy.yml up -d --no-build --wait
+      args:
+        chdir: "{{ project_dir }}"
+    - name: Verify API health
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8000/health
+        status_code: 200
+    - name: Install Nginx configuration
+      ansible.builtin.copy:
+        src: ../nginx/smart-home.conf
+        dest: /etc/nginx/sites-available/smart-home.conf
+        mode: '0644'
+        force: false
+    - name: Enable Nginx site
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/smart-home.conf
+        dest: /etc/nginx/sites-enabled/smart-home.conf
+        state: link
+    - name: Validate Nginx configuration
+      ansible.builtin.command: nginx -t
+      changed_when: false
+    - name: Reload Nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+        enabled: true
