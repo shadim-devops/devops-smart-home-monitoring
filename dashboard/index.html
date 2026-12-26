@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Home Dashboard</title>
+<link rel="stylesheet" href="style.css">
+<header><div class="wrap">
+<svg class="logo" viewBox="0 0 32 32"><path d="M4 14 16 4l12 10v12q0 2-2 2H6q-2 0-2-2Z M10 16q6-5 12 0m-9 3q3-2 6 0m-3 4v-.3"/></svg>
+<strong>Smart Home</strong><span id="mode">Connecting…</span>
+</div></header>
+<main class="wrap">
+<div class="top"><div><h1>Home overview</h1><div id="summary"></div></div>
+<div class="actions"><span id="time"></span><button id="refresh"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg>Refresh</button></div></div>
+<div id="notice" role="alert"></div>
+<div class="layout"><section id="tiles" aria-label="Devices and services"></section>
+<aside aria-live="polite" tabindex="-1"></aside></div>
+</main>
+<script src="app.js"></script>
+</html>

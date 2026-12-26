@@ -1,49 +1,63 @@
-# DevOps Smart Home
+# Smart Home Monitoring
 
-A containerized Smart Home monitoring platform with a FastAPI application, automated delivery, infrastructure configuration, and observability. The application simulates cameras and smart plugs; it does not connect to physical devices.
+Monitor two simulated cameras and two smart sockets, switch their state from a browser, and explore time series in Grafana. FastAPI keeps device state in memory and simulates motion and power consumption. Restarting the API resets the devices.
 
 ## Architecture
 
 ```text
-GitLab CI: lint -> test -> build and publish -> manual deployment
-                                |                    |
-                            Docker Hub            Ansible
-                                                     |
-                                              Existing Linux VPS
-                                                     |
-                                          Nginx -> FastAPI
-                                                     |
-                                            Prometheus -> Grafana
+Browser -> Smart Home Dashboard (Python, 127.0.0.1:8088)
+             |-- FastAPI     :8000   GET /devices and POST /toggle/{device_id}
+             |-- Prometheus  :9090   GET /api/v1/query_range
+             +-- Grafana     :3000   GET /api/health
 
-Optional: Terraform host bootstrap, Telegram notifications, pCloud configuration backup
+Docker Compose
+  Grafana -> Prometheus -> FastAPI /metrics (scraped every 15 seconds)
 ```
+
+Docker Compose runs FastAPI, Prometheus and Grafana. Named volumes preserve monitoring history and Grafana settings. The optional [visual dashboard](dashboard/README.md) runs separately on the host using the Python standard library. The original FastAPI web page and Swagger UI remain available independently.
 
 ## Run locally
 
-Requires Docker Engine or Docker Desktop with Docker Compose v2.24.4 or newer. No cloud account is required.
+Requires Docker Engine or Docker Desktop with Docker Compose v2.24.4 or newer. The visual dashboard also requires Python 3.8 or later on the host. Run the following commands from the repository root on Ubuntu.
+
+For a new Grafana installation, set `GRAFANA_ADMIN_PASSWORD` in a private local `.env` file before the first start. Keep this file out of Git. Local Compose publishes the service ports on the host, so use a trusted network and restrict access to the unauthenticated device controls.
 
 ```bash
 docker compose up -d --build --wait
 docker compose ps
+python3 dashboard/server.py
 ```
 
 | Service | Local address |
 | --- | --- |
-| Smart Home dashboard | http://localhost:8000 |
+| Smart Home Dashboard | http://127.0.0.1:8088 |
+| Built-in FastAPI page | http://localhost:8000 |
 | API documentation | http://localhost:8000/docs |
 | Prometheus | http://localhost:9090 |
 | Prometheus targets | http://localhost:9090/targets |
 | Grafana dashboard | http://localhost:3000/d/smart-home-monitoring/smart-home-monitoring |
 
+### Visual dashboard and device controls
+
+Leave the Python process running and open [Smart Home Dashboard](http://127.0.0.1:8088). Select any of the six tiles to inspect its status and details. The panel appears on the right or below the grid on small screens. Camera, socket and Prometheus charts show up to 15 minutes of history when available.
+
+| Tile | Control | FastAPI state |
+| --- | --- | --- |
+| Camera 1 and Camera 2 | Go online / Go offline | `cam_1`, `cam_2` toggle `online`. Going offline clears motion detection. |
+| Socket 1 and Socket 2 | Turn power ON / OFF | `plug_1`, `plug_2` toggle `power_on`. A socket can be online with power off and draw 0 W. |
+| Prometheus and Grafana | View details | Prometheus target status and Grafana database health |
+
+The dashboard reads `GET /devices` and sends one `POST /toggle/{device_id}` per action. It displays the returned state immediately, then fetches a fresh snapshot. Polling resumes three seconds after each refresh. Select **Refresh** to check sooner. If a request fails, check the current state before retrying because a second toggle can reverse the first.
+
+Controls require live FastAPI data. Missing socket values appear as dashes. Camera and service tiles using sample data carry a **Demo Mode** label. Prometheus history may lag behind the current readings.
+
+To restart only the dashboard, press Ctrl+C in its terminal and run `python3 dashboard/server.py` again. The Docker services keep running.
+
 ### Ready-to-use monitoring
 
 Grafana automatically provisions the Prometheus data source and the Smart Home Monitoring dashboard from files in `monitoring/grafana/`. No manual data source setup or dashboard import is needed. The dashboard is also configured as the default Grafana home dashboard.
 
-For a fresh local installation, sign in with `admin` / `admin` and change the password if prompted. For a custom initial password, copy `.env.example` to `.env` and set `GRAFANA_ADMIN_PASSWORD` before the first launch. The default password is for local testing only; the deployment configuration requires an explicit password.
-
-Wait 15–60 seconds for the first samples. The dashboard refreshes every 15 seconds and displays API availability, active devices, total plug power, individual camera status, motion detection, individual plug power and plug on/off status.
-
-Try switching a camera or a plug on the application dashboard at http://localhost:8000. The next scrapes will reflect its new state. Device data are simulated in memory. Application state resets after restart; Prometheus history and Grafana settings persist in named volumes.
+Wait 15–60 seconds for the first samples. The Grafana dashboard refreshes every 15 seconds and displays API availability, active devices, total plug power, individual camera status, motion detection, individual plug power and plug on/off status.
 
 ### Troubleshooting
 
@@ -96,7 +110,8 @@ The API and monitoring ports bind to loopback only. For remote monitoring use SS
 
 ## Repository layout
 
-- `app/`, `tests/`: API, dashboard and tests
+- `app/`, `tests/` contain FastAPI, its built-in page and API tests
+- `dashboard/` contains the standalone Python server, HTML, CSS and JavaScript
 - `monitoring/`: Prometheus and Grafana provisioning
 - `ansible/`, `terraform/`, `nginx/`: host configuration and deployment
 - `backup/`, `scripts/`: configuration backup and notifications
