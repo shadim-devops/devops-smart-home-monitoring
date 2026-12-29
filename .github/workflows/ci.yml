@@ -20,7 +20,16 @@ jobs:
           docker compose up -d --build --wait
           curl --fail --retry 10 --retry-connrefused http://localhost:8000/health
           curl --fail --retry 10 --retry-connrefused http://localhost:9090/-/ready
-          curl --fail --retry 10 --retry-connrefused http://localhost:3000/api/health
+          if ! timeout 120s bash -o pipefail <<'CHECK_GRAFANA'
+            until curl --fail --silent --show-error --max-time 5 http://localhost:3000/api/health |
+              jq -e '.database == "ok"' >/dev/null; do
+              sleep 2
+            done
+          CHECK_GRAFANA
+          then
+            docker compose logs grafana
+            exit 1
+          fi
       - if: always()
         run: docker compose logs && docker compose down -v
         env:
